@@ -1,0 +1,78 @@
+# ============================================================
+# public/.htaccess
+# Academy — Industria Agroecológica Peruana | AlfilTech
+# Apache / cPanel PlanetaHosting
+# ============================================================
+
+Options -Indexes -MultiViews
+ServerSignature Off
+
+# ─── Motor de rewriting ──────────────────────────────────────────────────────
+RewriteEngine On
+
+# Ajuste de base para cPanel (subdirectorio o subdominio raíz)
+# Si el subdominio apunta directo a public/, dejar vacío.
+# Si está en subdirectorio, ajustar: RewriteBase /public
+RewriteBase /
+
+# ─── Forzar HTTPS (producción) ───────────────────────────────────────────────
+RewriteCond %{HTTPS} off
+RewriteCond %{HTTP_HOST} ^academy\.industriaagroecologica\.pe$ [NC]
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+# ─── Bloquear acceso directo a core/ y vendor/ ───────────────────────────────
+RewriteRule ^(core|vendor)(/.*)?$ - [F,L]
+
+# ─── Bloquear archivos sensibles ─────────────────────────────────────────────
+<FilesMatch "(^\.env|\.sql|\.log|\.sh|\.bak|\.old|\.orig|\.dist|composer\.(json|lock)|CLAUDE\.md)$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# Bloquear archivos ocultos (excepto .htaccess)
+RewriteCond %{SCRIPT_FILENAME} -f
+RewriteRule "(^|/)\." - [F,L]
+
+# ─── Rewriting: verify/?code=UUID ────────────────────────────────────────────
+# Permite tanto /verify/?code=UUID como /verify/index.php?code=UUID
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^verify/?$ verify/index.php [QSA,L]
+
+# ─── Headers de seguridad HTTP ───────────────────────────────────────────────
+<IfModule mod_headers.c>
+    Header always set X-Frame-Options "DENY"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-XSS-Protection "1; mode=block"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    Header always set Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+
+    # HSTS solo en producción con HTTPS
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
+</IfModule>
+
+# ─── Protección de archivos de configuración de servidor ─────────────────────
+<Files ".htaccess">
+    Order Allow,Deny
+    Deny from all
+</Files>
+
+<Files ".htpasswd">
+    Order Allow,Deny
+    Deny from all
+</Files>
+
+# ─── Caché de assets estáticos ───────────────────────────────────────────────
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/png         "access plus 30 days"
+    ExpiresByType image/jpeg        "access plus 30 days"
+    ExpiresByType text/css          "access plus 7 days"
+    ExpiresByType application/javascript "access plus 7 days"
+</IfModule>
+
+# ─── Comprimir respuestas de texto ───────────────────────────────────────────
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css application/javascript text/plain
+</IfModule>

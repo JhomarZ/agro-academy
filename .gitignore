@@ -1,0 +1,29 @@
+# Configuración sensible
+core/config.php
+
+# Archivos de debug y pruebas
+public/admin/test_error.php
+public/admin/test2.php
+test_conexion.php
+debug_auth*.php
+
+# Archivos generados
+public/assets/img/qr/
+public/assets/img/certificados/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
+
+# ZIP de deploy
+*.zip
