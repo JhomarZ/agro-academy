@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Proyecto
 
-**Academy — Industria Agroecológica Peruana** — Sistema de certificados digitales verificables en línea para cursos presenciales. Desarrollado por AlfilTech.
+**Academy — Industria Agroecológica Tocache SAC** — Sistema de certificados digitales verificables en línea para cursos presenciales. Desarrollado por AlfilTech.
 
 - Producción: `academy.industriaagroecologica.pe`
 - Sitio principal cliente: `industriaagroecologica.pe`
-- Si una URL de certificado no existe → redirigir a `industriaagroecologica.pe`
+- Si una URL de certificado no existe → mostrar mensaje de error elegante en la misma página (NO redirigir)
 
 ## Stack
 
@@ -31,19 +31,28 @@ El hosting de producción corre PHP 5.6. Todo el código debe mantenerse compati
 - **No usar** tipos union (`int|string`) en parámetros
 - **No usar** typed properties de clase
 - **No usar** `session_set_cookie_params(array $options)` con array asociativo — usar la forma posicional `session_set_cookie_params($lifetime, $path, $domain, $secure, $httponly)` (el parámetro `samesite` no existe en PHP 5.6)
+- **No usar** `\Throwable` — no existe en PHP 5.6; usar `\Exception`
 - Usar `array()` o `[]` para arrays (ambos OK en 5.4+)
 
-### Estado de compatibilidad PHP 5.6 — archivos core/
+### Estado de compatibilidad PHP 5.6 — archivos revisados
 
-Todos los archivos `core/` han sido revisados y son compatibles con PHP 5.6:
+Archivos revisados y confirmados compatibles con PHP 5.6:
 
 | Archivo | Estado |
 |---|---|
 | `core/config.php` | Compatible |
 | `core/db.php` | Compatible |
 | `core/auth.php` | Compatible — sin type hints, sin return types, session_set_cookie_params posicional |
-| `core/helpers.php` | Compatible — sin type hints, sin return types, sin match(), sin mixed |
+| `core/helpers.php` | Compatible — sin type hints, sin return types, sin match(), sin mixed — usa `openssl_random_pseudo_bytes()` en lugar de `random_bytes()` (PHP 7.0+) |
 | `core/qr.php` | Compatible — sin type hints, sin return types |
+| `public/admin/certificados/emitir.php` | Compatible — sin ??, sin type hints, sin return types, sin random_bytes(), sin match() — usa isset() ternario en todos los accesos opcionales — botón "Imprimir" enlaza a preview.php |
+| `public/admin/certificados/preview.php` | Compatible — sin type hints, sin return types, sin ??, sin match() — protegido con require_login() — query sin filtro anulado=0 (muestra todos los estados) |
+| `public/admin/certificados/anular.php` | Compatible — sin type hints, sin return types — catch usa \Exception (no \Throwable) |
+| `public/admin/certificados/index.php` | Compatible — sin type hints, sin return types, sin ??, sin match() — incluye POST handler para toggle activo |
+| `public/admin/certificados/crear.php` | Compatible — sin type hints, sin return types, sin union types — usa openssl_random_pseudo_bytes() en lugar de random_bytes() — valida duplicado activo por curso |
+| `public/admin/certificados/editar.php` | Compatible — sin type hints, sin return types, sin ??, sin match() — imágenes opcionales en edición |
+| `public/admin/includes/sidebar.php` | Compatible — sin type hints, sin return types, sin ??, sin match() |
+| `public/admin/includes/topbar.php` | Compatible — sin type hints, sin return types, sin ??, sin match() |
 
 ## Estructura de carpetas
 
@@ -61,7 +70,7 @@ academy-agro/
     ├── index.php ✓             ← redirige a industriaagroecologica.pe
     ├── .htaccess ✓
     ├── verify/
-    │   └── index.php ✓         ← página pública del certificado /?code=UUID
+    │   └── index.php ✓         ← verificación pública — dos columnas, sin redirección en errores
     ├── assets/
     │   ├── css/app.css
     │   ├── js/app.js
@@ -95,8 +104,10 @@ academy-agro/
         └── certificados/
             ├── index.php ✓
             ├── crear.php ✓
-            ├── emitir.php ✓
-            └── anular.php ✓
+            ├── editar.php ✓
+            ├── emitir.php ✓    ← botón "Imprimir" → preview.php
+            ├── anular.php ✓
+            └── preview.php ✓   ← vista previa protegida (admin) + impresión
 ```
 
 ## URLs de acceso
@@ -119,7 +130,7 @@ academy-agro/
 | `core/helpers.php` | UUID v4, sanitización, generación de imagen con GD |
 | `core/qr.php` | Wrapper de vendor/qrcode para generar QR de URL verify |
 
-Cada página admin incluye `core/auth.php` al inicio para verificar sesión. El flujo de certificado público (`public/verify/index.php`) no requiere sesión — carga datos por `codigo_unico` UUID y superpone texto sobre imagen base con GD Library.
+Cada página admin incluye `core/auth.php` al inicio para verificar sesión. El flujo de certificado público (`public/verify/index.php`) no requiere sesión — carga datos por `codigo_unico` UUID y muestra información en layout dos columnas. La generación de imagen de certificado ocurre solo en `preview.php` (admin).
 
 ## Detección de entorno automática (config.php)
 
@@ -137,7 +148,7 @@ Cada página admin incluye `core/auth.php` al inicio para verificar sesión. El 
 - `ediciones` — dictados de un curso (`id`, `curso_id` FK, `nombre_edicion`, `fecha_inicio`, `fecha_fin`, `total_horas`, `instructor`, `activo`, `created_at`) — un curso puede tener múltiples ediciones
 - `participantes` — personas que toman cursos
 - `matriculas` — vincula participante con edición (`id`, `edicion_id` FK, `participante_id` FK, `estado` enum(`en_curso`/`aprobado`/`desaprobado`/`abandono`), `nota`, `culmino`, `created_at`) — solo los `aprobado` con `culmino=1` pueden recibir certificado
-- `certificados` — plantilla por curso (`modelo_imagen` = ruta imagen base JPG/PNG)
+- `certificados` — plantilla por curso (`modelo_imagen` = ruta imagen base JPG/PNG) — `UNIQUE KEY uq_cert_curso (curso_id)` — un solo template por curso; para instalaciones existentes: `ALTER TABLE certificados ADD UNIQUE KEY uq_cert_curso (curso_id)`
 - `certificado_participante` — emisión individual (`codigo_unico` UUID v4), vinculado a `matricula_id` (no directamente a `participante_id`)
 - `login_intentos` — rate limiting (máx 5 intentos, bloqueo 15 min)
 
@@ -152,12 +163,49 @@ Cada página admin incluye `core/auth.php` al inicio para verificar sesión. El 
 ## Certificados
 
 - Cliente tiene imágenes base JPG/PNG del certificado diseñado
-- Al generar o verificar → superponer datos del participante sobre imagen base usando GD Library PHP
+- Al generar o verificar → superponer el nombre del participante sobre imagen base usando GD Library PHP
 - `codigo_unico` es UUID v4 (aleatorio, no predecible)
 - URL pública: `academy.industriaagroecologica.pe/verify/?code=UUID`
 - QR generado en `public/assets/img/qr/{codigo_unico}.png` (constante `BASE_URL`, no `APP_URL`)
-- En `public/admin/certificados/emitir.php`, la fila de cada emisión activa tiene: **Ver · Copiar link · Descargar QR · Anular**
+- En `public/admin/certificados/emitir.php`, la fila de cada emisión activa tiene: **Ver · Imprimir · Copiar link · Descargar QR · Anular**
+  - "Ver": abre `VERIFY_URL/?code=UUID` (página pública) en nueva pestaña
+  - "Imprimir": abre `ADMIN_URL/certificados/preview.php?code=UUID&edicion_id=X` (admin, protegido) en nueva pestaña — permite ver e imprimir el certificado
   - "Descargar QR": `<a href="BASE_URL/assets/img/qr/{uuid}.png" download="qr-{uuid}.png" class="btn-qr">` — azul, sin JS
+- **Re-emisión tras anulación**: al emitir a un participante con certificado anulado, se hace `UPDATE` reactivando el registro existente (nuevo UUID, nueva fecha, `anulado=0`, campos de anulación a NULL) en lugar de INSERT — evita `duplicate entry` por `uq_cert_matricula`. El QR se regenera siempre con el nuevo UUID.
+
+### Generación de imagen de certificado (GD)
+
+- **Función**: `generar_imagen_certificado($datos)` en `core/helpers.php`
+- **Imagen base**: `CERT_IMG_PATH/{modelo_imagen}` (JPG o PNG) — `CERT_IMG_PATH = PUBLIC_PATH . '/assets/img/certificados'` (verificado correcto en config.php y helpers.php)
+- **Dimensiones de referencia**: 2000×1414 px
+- **Textos superpuestos**: nombre del participante centrado en x=984, y=640 (proporcional), tamaño **55 pt** — nombre del curso centrado en mismo x, **80 px más abajo** (y=cy+80), tamaño **36 pt** — misma fuente TTF y color negro para ambos
+- **QR superpuesto**: 150×150 px — posición `$qr_x = $cx - 850`, `$qr_y = $cy_curso_final + 50` (debajo del último texto del curso) — cargado desde `PUBLIC_PATH/assets/img/qr/{codigo_unico}.png`; si no existe, se omite sin error
+- **Texto de verificación debajo del QR**: 3 líneas fijas — `"Escanea el QR o visita:"` / `"academy.industriaagroecologica.pe"` / `"/verify/?code=" . substr($codigo_unico, 0, 8) . "..."` — tamaño **13pt** — interlineado `$size_url * 1.4` — centrado horizontalmente en `$cx_url = $qr_x + 75` (centro del QR) — `$cy_url = $qr_y + 150 + 15` (debajo del QR + 15px margen) — color gris oscuro `(80, 80, 80)` — fallback GD interno si no hay TTF
+- **Fuentes TTF** (orden de preferencia): `Cinzel-VariableFont_wght.ttf` → `GreatVibes-Regular.ttf` → `Cinzel-Regular.ttf` → `OpenSans-Bold.ttf` — en `public/assets/fonts/`. Sin fuente TTF usa fallback GD interno. Nota: el servidor de producción tiene `Cinzel-VariableFont_wght.ttf` (no `Cinzel-Regular.ttf`).
+- **Color texto**: negro puro (0, 0, 0)
+- **Imagen generada**: `public/assets/img/generados/{codigo_unico}.jpg` — carpeta separada de las imágenes base — usa `PUBLIC_PATH . '/assets/img/generados'` (verificado: NO usa `CERT_IMG_PATH . '/generados'`)
+- **URL pública**: `BASE_URL/assets/img/generados/{codigo_unico}.jpg` — función `url_imagen_certificado()`
+- **Generación lazy**: `public/admin/certificados/preview.php` genera la imagen al primer acceso si no existe, o si la imagen base (`CERT_IMG_PATH/{modelo_imagen}`) es más reciente que la imagen generada (`filemtime` comparado)
+- **Página preview.php**: muestra la imagen generada directamente; fallback a vista HTML si no puede generarse; `@media print` oculta el admin bar mostrando solo la imagen
+- **Página verify pública**: NO genera imagen — solo muestra datos en checklist; compartir LinkedIn disponible si válido
+
+### Página pública de verificación (`public/verify/index.php`)
+
+- **Diseño**: dos columnas — panel izquierdo verde oscuro con logo + branding; panel derecho blanco/crema con datos
+- **Panel izquierdo**: sticky (desktop), full-width (mobile) — logo centrado sobre fondo #1a3d2b con patrón decorativo
+- **Panel derecho**: badge de estado (verde "Certificado Válido" / rojo "Anulado" / neutral "sin código") + checklist con checkmarks + medalla SVG + código truncado + botón LinkedIn
+- **Checklist**: Participante, Curso, Edición, Inicio, Fin, Horas, Instructor — iconos verdes si válido, grises si anulado
+- **Sin redirección**: errores y estados inválidos se muestran en la misma página con mensaje elegante
+- **Query sin `AND cp.anulado = 0`**: permite mostrar estado "anulado" con datos visibles
+
+### Página preview de admin (`public/admin/certificados/preview.php`)
+
+- **Acceso**: protegido por `require_login()` — solo administradores
+- **URL**: `ADMIN_URL/certificados/preview.php?code=UUID&edicion_id=X`
+- **Parámetros**: `code` = UUID del certificado; `edicion_id` = para el botón "Volver"
+- **Volver**: enlaza a `emitir.php?edicion_id=X#emisiones`
+- **Imprimir**: botón en admin bar + botón al pie de la imagen; `@media print` oculta admin bar
+- **Muestra todos los estados**: query sin filtro `anulado=0` — admin puede previsualizar certs anulados también
 
 ## Seguridad — reglas que aplican siempre
 
@@ -191,9 +239,23 @@ Todos los módulos completados. Sistema funcional end-to-end. Código migrado a 
 - `core/config.example.php` — plantilla con `DB_PASS = 'TU_PASSWORD_AQUI'`; los desarrolladores copian esto a `core/config.php`
 - `README.md` — descripción, requisitos, instrucciones de instalación y estructura
 
+### Debug temporal — emitir.php
+
+`public/admin/certificados/emitir.php` tiene al inicio (justo tras `<?php`) un bloque temporal de captura de errores para diagnóstico en producción:
+
+```php
+ini_set('display_errors', 1);
+ini_set('log_errors', 1);
+ini_set('error_log', __DIR__ . '/../../../error_emitir.log');
+error_reporting(E_ALL);
+```
+
+El log se escribe en `error_emitir.log` en la raíz del proyecto. **Eliminar este bloque una vez resuelto el problema en producción.**
+
 ### Pendiente
 
 - Subir todo el proyecto actualizado al servidor de producción
 - Probar flujo completo en producción
 - Agregar imagen base real del certificado (`public/assets/img/certificados/`)
-- Subir fuentes TrueType a `public/assets/fonts/` para GD (OpenSans-Bold.ttf, OpenSans-Regular.ttf) — sin ellas usa fallback GD
+- **Fuentes TrueType en `public/assets/fonts/`**: el servidor ya tiene `Cinzel-VariableFont_wght.ttf` (primera opción). Opcionales adicionales: `GreatVibes-Regular.ttf`, `OpenSans-Bold.ttf`. Sin fuentes TTF usa fallback GD interno (texto pixelado).
+- **Eliminar bloque debug temporal** de `emitir.php` tras resolver errores en producción

@@ -2,7 +2,7 @@
 /**
  * admin/participantes/editar.php
  * Formulario para editar un participante existente.
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 require_once __DIR__ . '/../../../core/auth.php';

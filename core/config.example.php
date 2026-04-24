@@ -2,7 +2,7 @@
 /**
  * core/config.example.php
  * Plantilla de configuración. Copiar como core/config.php y completar los valores.
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 // ─── Detección de entorno ─────────────────────────────────────────────────────
@@ -37,6 +37,7 @@ define('ADMIN_PATH',  PUBLIC_PATH . '/admin');
 define('CORE_PATH',   ROOT_PATH . '/core');
 define('ASSETS_PATH', PUBLIC_PATH . '/assets');
 define('CERT_IMG_PATH', PUBLIC_PATH . '/assets/img/certificados');
+define('CERT_GEN_PATH', PUBLIC_PATH . '/assets/img/generados');
 
 // ─── Sesiones ─────────────────────────────────────────────────────────────────
 

@@ -2,7 +2,7 @@
 /**
  * admin/certificados/anular.php
  * Anula una emisión de certificado con motivo obligatorio.
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 require_once __DIR__ . '/../../../core/auth.php';
@@ -73,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         try {
             eliminar_qr($emision['codigo_unico']);
-        } catch (\Throwable $e) {
+        } catch (\Exception $e) {
             // No crítico
         }
 

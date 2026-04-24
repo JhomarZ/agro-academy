@@ -1,8 +1,12 @@
 <?php
+ini_set('display_errors', 1);
+ini_set('log_errors', 1);
+ini_set('error_log', __DIR__ . '/../../../error_emitir.log');
+error_reporting(E_ALL);
 /**
  * admin/certificados/emitir.php
  * Emitir certificados a los aprobados de una edición (?edicion_id=X).
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 require_once __DIR__ . '/../../../core/auth.php';
@@ -122,17 +126,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // QR no crítico — continuar sin él
         }
 
-        DB::query(
-            "INSERT INTO certificado_participante
-                (certificado_id, matricula_id, codigo_unico, fecha_emision)
-             VALUES (:cid, :mid, :uuid, :fecha)",
-            [
-                ':cid'   => (int)$plantilla['id'],
-                ':mid'   => (int)$mat_id,
-                ':uuid'  => $codigo_unico,
-                ':fecha' => $input['fecha_emision'],
-            ]
+        // Verificar si existe un registro anulado para reutilizar en lugar de INSERT
+        $anulado_previo = DB::fetchOne(
+            "SELECT id FROM certificado_participante
+              WHERE certificado_id = :cid AND matricula_id = :mid AND anulado = 1 LIMIT 1",
+            [':cid' => (int)$plantilla['id'], ':mid' => (int)$mat_id]
         );
+
+        if ($anulado_previo) {
+            // Reactivar el registro anulado con nuevo UUID y fecha (evita duplicate entry)
+            DB::query(
+                "UPDATE certificado_participante SET
+                    anulado = 0,
+                    anulado_motivo = NULL,
+                    anulado_at = NULL,
+                    codigo_unico = :uuid,
+                    fecha_emision = :fecha
+                  WHERE certificado_id = :cid
+                    AND matricula_id = :mid
+                    AND anulado = 1",
+                [
+                    ':uuid'  => $codigo_unico,
+                    ':fecha' => $input['fecha_emision'],
+                    ':cid'   => (int)$plantilla['id'],
+                    ':mid'   => (int)$mat_id,
+                ]
+            );
+        } else {
+            DB::query(
+                "INSERT INTO certificado_participante
+                    (certificado_id, matricula_id, codigo_unico, fecha_emision)
+                 VALUES (:cid, :mid, :uuid, :fecha)",
+                [
+                    ':cid'   => (int)$plantilla['id'],
+                    ':mid'   => (int)$mat_id,
+                    ':uuid'  => $codigo_unico,
+                    ':fecha' => $input['fecha_emision'],
+                ]
+            );
+        }
 
         $_SESSION['flash'] = [
             'msg'  => 'Certificado emitido correctamente. Código: ' . $codigo_unico,
@@ -254,6 +286,9 @@ $admin_nombre = htmlspecialchars($_SESSION['admin_user'], ENT_QUOTES, 'UTF-8');
         .btn-qr { display:inline-flex; align-items:center; gap:.3rem; padding:.25rem .65rem; border-radius:var(--radio-sm); font-size:.72rem; font-weight:600; font-family:inherit; background:#eff6ff; border:1.5px solid #bfdbfe; color:#1d4ed8; cursor:pointer; transition:background var(--transition); text-decoration:none; }
         .btn-qr:hover { background:#dbeafe; }
         .btn-qr svg { width:12px; height:12px; }
+        .btn-imprimir { display:inline-flex; align-items:center; gap:.3rem; padding:.25rem .65rem; border-radius:var(--radio-sm); font-size:.72rem; font-weight:600; font-family:inherit; background:#f5f3ff; border:1.5px solid #c4b5fd; color:#6d28d9; cursor:pointer; transition:background var(--transition); text-decoration:none; }
+        .btn-imprimir:hover { background:#ede9fe; }
+        .btn-imprimir svg { width:12px; height:12px; }
         .td-acciones { display:flex; gap:.35rem; align-items:center; flex-wrap:wrap; }
         .empty-row td { text-align:center; padding:2.5rem; color:var(--gris-medio); }
         .overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:99; }
@@ -435,6 +470,11 @@ $admin_nombre = htmlspecialchars($_SESSION['admin_user'], ENT_QUOTES, 'UTF-8');
                                        target="_blank" rel="noopener noreferrer" class="btn-ver">
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                                         Ver
+                                    </a>
+                                    <a href="<?= ADMIN_URL ?>/certificados/preview.php?code=<?= htmlspecialchars($e['codigo_unico'], ENT_QUOTES, 'UTF-8') ?>&edicion_id=<?= $edicion_id ?>"
+                                       target="_blank" rel="noopener" class="btn-imprimir">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                                        Imprimir
                                     </a>
                                     <button class="btn-copiar" onclick="copyVerifyLink('<?= htmlspecialchars($e['codigo_unico'], ENT_QUOTES, 'UTF-8') ?>', this)">
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>

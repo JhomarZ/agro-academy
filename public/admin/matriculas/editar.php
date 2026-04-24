@@ -2,7 +2,7 @@
 /**
  * admin/matriculas/editar.php
  * Actualizar estado, nota y culmino de una matrícula.
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 require_once __DIR__ . '/../../../core/auth.php';

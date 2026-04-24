@@ -1,7 +1,7 @@
 -- ============================================================
 -- industr2__academy — Schema de base de datos
 -- Sistema de Certificados Digitales
--- Industria Agroecológica Peruana
+-- Industria Agroecológica Tocache SAC
 -- ============================================================
 
 SET NAMES utf8mb4;
@@ -71,9 +71,11 @@ CREATE TABLE IF NOT EXISTS `certificados` (
   `activo`              TINYINT(1) NOT NULL DEFAULT 1,
   `created_at`          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_cert_curso` (`curso_id`),
   CONSTRAINT `fk_certificados_curso` FOREIGN KEY (`curso_id`)
     REFERENCES `cursos` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- Para instalaciones existentes: ALTER TABLE `certificados` ADD UNIQUE KEY `uq_cert_curso` (`curso_id`);
 
 -- ------------------------------------------------------------
 -- Tabla: certificado_participante (emisión individual)

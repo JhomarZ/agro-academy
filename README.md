@@ -1,4 +1,4 @@
-# Academy — Industria Agroecológica Peruana
+# Academy — Industria Agroecológica Tocache SAC
 
 Sistema de certificados digitales verificables en línea para cursos presenciales.  
 Desarrollado por **AlfilTech**.

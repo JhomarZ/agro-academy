@@ -2,7 +2,7 @@
 /**
  * core/qr.php
  * Generación de códigos QR para certificados usando PHP QR Code (sin Composer).
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 require_once __DIR__ . '/config.php';

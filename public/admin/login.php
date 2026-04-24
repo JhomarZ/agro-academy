@@ -2,7 +2,7 @@
 /**
  * admin/login.php
  * Formulario de acceso al panel administrativo.
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 require_once __DIR__ . '/../../core/auth.php';
@@ -321,7 +321,7 @@ if (!empty($_SESSION['flash'])) {
     <div class="login-banner">
         <div class="banner-content">
             <div class="banner-icon">
-                <img src="<?= BASE_URL ?>/assets/img/logo.png" alt="Industria Agroecológica Peruana">
+                <img src="<?= BASE_URL ?>/assets/img/logo.png" alt="Industria Agroecológica Tocache SAC">
             </div>
             <h1>Panel de<br>Administración</h1>
             <p>Gestión de certificados digitales verificables para cursos agroecológicos.</p>
@@ -337,10 +337,10 @@ if (!empty($_SESSION['flash'])) {
 
             <!-- Logo -->
             <div class="login-logo">
-                <img src="<?= BASE_URL ?>/assets/img/logo.png" alt="Industria Agroecológica Peruana">
+                <img src="<?= BASE_URL ?>/assets/img/logo.png" alt="Industria Agroecológica Tocache SAC">
                 <div class="login-logo-text">
                     <strong>Academy</strong>
-                    <span>Industria Agroecológica Peruana</span>
+                    <span>Industria Agroecológica Tocache SAC</span>
                 </div>
             </div>
 
@@ -410,7 +410,7 @@ if (!empty($_SESSION['flash'])) {
 
             <div class="login-footer">
                 &copy; <?= date('Y') ?> AlfilTech &mdash;
-                <a href="<?= DOMAIN_PRINCIPAL ?>" target="_blank" rel="noopener">Industria Agroecológica Peruana</a>
+                <a href="<?= DOMAIN_PRINCIPAL ?>" target="_blank" rel="noopener">Industria Agroecológica Tocache SAC</a>
             </div>
 
         </div>

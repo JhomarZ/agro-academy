@@ -3,477 +3,469 @@
  * public/verify/index.php
  * Verificación pública de certificados digitales.
  * URL: academy.industriaagroecologica.pe/verify/?code=UUID
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Diseño dos columnas — identidad Industria Agroecológica Tocache SAC.
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 require_once __DIR__ . '/../../core/config.php';
 require_once __DIR__ . '/../../core/db.php';
 require_once __DIR__ . '/../../core/helpers.php';
-require_once __DIR__ . '/../../core/qr.php';
 
-// Headers de seguridad (sin auth, página pública)
 header('X-Frame-Options: SAMEORIGIN');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: strict-origin-when-cross-origin');
 
-// ─── Validar código ───────────────────────────────────────────────────────────
+// ─── Validar y consultar ──────────────────────────────────────────────────────
 
 $code  = trim(isset($_GET['code']) ? $_GET['code'] : '');
 $found = null;
+$error = '';
 $valid = false;
 
 if ($code !== '') {
     if (!is_valid_uuid($code)) {
-        // Código con formato inválido → redirigir al sitio principal
-        header('Location: ' . DOMAIN_PRINCIPAL, true, 301);
-        exit;
-    }
-
-    $found = DB::fetchOne(
-        "SELECT cp.codigo_unico,
-                cp.fecha_emision,
-                cp.anulado,
-                cp.anulado_motivo,
-                cp.anulado_at,
-                p.nombre_completo,
-                p.dni,
-                p.profesion,
-                p.empresa,
-                cert.titulo         AS cert_titulo,
-                cert.descripcion_logro,
-                cert.modelo_imagen,
-                cert.firma_nombre,
-                cert.firma_cargo,
-                cert.firma_imagen_path,
-                c.nombre            AS curso_nombre,
-                e.nombre_edicion,
-                e.fecha_inicio,
-                e.fecha_fin,
-                e.total_horas,
-                e.instructor
-           FROM certificado_participante cp
-           JOIN matriculas    m    ON cp.matricula_id   = m.id
-           JOIN participantes p    ON m.participante_id = p.id
-           JOIN certificados  cert ON cp.certificado_id = cert.id
-           JOIN cursos        c    ON cert.curso_id     = c.id
-           JOIN ediciones     e    ON m.edicion_id      = e.id
-          WHERE cp.codigo_unico = :code
-            AND cp.anulado = 0
-          LIMIT 1",
-        [':code' => $code]
-    );
-
-    if (!$found) {
-        // Código no existe → redirigir al sitio principal
-        header('Location: ' . DOMAIN_PRINCIPAL, true, 301);
-        exit;
-    }
-
-    $valid = !(bool)$found['anulado'];
-
-    // Generar QR si aún no existe (lazy generation)
-    if ($valid) {
-        try {
-            generar_qr($code);
-        } catch (\RuntimeException $e) {
-            // No crítico
+        $error = 'El código no tiene un formato válido.';
+    } else {
+        $found = DB::fetchOne(
+            "SELECT cp.codigo_unico,
+                    cp.fecha_emision,
+                    cp.anulado,
+                    p.nombre_completo,
+                    c.nombre    AS curso_nombre,
+                    e.nombre_edicion,
+                    e.fecha_inicio,
+                    e.fecha_fin,
+                    e.total_horas,
+                    e.instructor
+               FROM certificado_participante cp
+               JOIN matriculas    m    ON cp.matricula_id   = m.id
+               JOIN participantes p    ON m.participante_id = p.id
+               JOIN certificados  cert ON cp.certificado_id = cert.id
+               JOIN cursos        c    ON cert.curso_id     = c.id
+               JOIN ediciones     e    ON m.edicion_id      = e.id
+              WHERE cp.codigo_unico = :code
+              LIMIT 1",
+            array(':code' => $code)
+        );
+        if (!$found) {
+            $error = 'No se encontró ningún certificado con ese código.';
+        } else {
+            $valid = !(bool)$found['anulado'];
         }
     }
 }
 
-// Si no hay código → redirigir al sitio principal
-if ($code === '') {
-    header('Location: ' . DOMAIN_PRINCIPAL, true, 301);
-    exit;
+// ─── Helpers de presentación ──────────────────────────────────────────────────
+
+$url_verificacion = VERIFY_URL . '/?code=' . $code;
+
+function fmt_fecha($fecha)
+{
+    $meses = array(
+        1 => 'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+        'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+    );
+    $ts = strtotime($fecha);
+    return date('d', $ts) . ' ' . $meses[(int)date('n', $ts)] . '. ' . date('Y', $ts);
 }
-
-// ─── Helpers de presentación ─────────────────────────────────────────────────
-
-$e = $found; // alias corto
-
-$fecha_emision   = fecha_larga($e['fecha_emision']);
-$url_verificacion = VERIFY_URL . '/?code=' . $e['codigo_unico'];
-$url_qr           = $valid ? url_qr($e['codigo_unico']) : '';
-$url_imagen_cert  = $valid ? url_imagen_certificado($e['codigo_unico']) : '';
-
-$estado_clase = $valid ? 'valido' : 'anulado';
-$estado_texto = $valid ? 'Certificado válido' : 'Certificado anulado';
 ?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?= $valid ? 'Certificado verificado' : 'Certificado anulado' ?> — Academy IAP</title>
+    <title>Verificación de certificado — Academy IAP</title>
 
-    <!-- SEO / Open Graph para compartir en LinkedIn -->
-    <meta name="description" content="Certificado digital de <?= htmlspecialchars($e['nombre_completo'], ENT_QUOTES, 'UTF-8') ?> — <?= htmlspecialchars($e['cert_titulo'], ENT_QUOTES, 'UTF-8') ?>">
-    <meta property="og:title" content="<?= htmlspecialchars($e['cert_titulo'], ENT_QUOTES, 'UTF-8') ?>">
-    <meta property="og:description" content="<?= htmlspecialchars($e['nombre_completo'], ENT_QUOTES, 'UTF-8') ?> completó el curso «<?= htmlspecialchars($e['curso_nombre'], ENT_QUOTES, 'UTF-8') ?>» — <?= htmlspecialchars($fecha_emision, ENT_QUOTES, 'UTF-8') ?>">
+    <?php if ($found): ?>
+    <!-- Open Graph para compartir en LinkedIn -->
+    <meta name="description" content="Certificado digital de <?= htmlspecialchars($found['nombre_completo'], ENT_QUOTES, 'UTF-8') ?> — <?= htmlspecialchars($found['curso_nombre'], ENT_QUOTES, 'UTF-8') ?>">
+    <meta property="og:title" content="Certificado de <?= htmlspecialchars($found['nombre_completo'], ENT_QUOTES, 'UTF-8') ?>">
+    <meta property="og:description" content="<?= htmlspecialchars($found['nombre_completo'], ENT_QUOTES, 'UTF-8') ?> completó el curso «<?= htmlspecialchars($found['curso_nombre'], ENT_QUOTES, 'UTF-8') ?>»">
     <meta property="og:type" content="website">
     <meta property="og:url" content="<?= htmlspecialchars($url_verificacion, ENT_QUOTES, 'UTF-8') ?>">
     <meta property="og:image" content="<?= htmlspecialchars(BASE_URL . '/assets/img/logo.png', ENT_QUOTES, 'UTF-8') ?>">
+    <?php endif; ?>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <style>
-        /* ── Reset & variables ──────────────────────────────────────────────── */
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
         :root {
-            --verde-oscuro:  #1a3d2b;
-            --verde-medio:   #2d6a4f;
-            --verde-claro:   #40916c;
-            --verde-suave:   #d8f3dc;
-            --tierra:        #8b5e3c;
-            --tierra-claro:  #c4956a;
-            --crema:         #faf8f4;
-            --dorado:        #c9a84c;
-            --dorado-claro:  #f0d080;
-            --blanco:        #ffffff;
-            --gris-texto:    #374151;
-            --gris-medio:    #6b7280;
-            --gris-borde:    #e5e7eb;
-            --rojo:          #dc2626;
-            --rojo-suave:    #fef2f2;
+            --verde-oscuro: #1a3d2b;
+            --verde-medio:  #2d6a4f;
+            --verde-claro:  #40916c;
+            --verde-suave:  #d8f3dc;
+            --crema:        #f8f4ef;
+            --blanco:       #ffffff;
+            --gris-texto:   #374151;
+            --gris-medio:   #6b7280;
+            --gris-borde:   #e5e7eb;
+            --rojo:         #dc2626;
+            --rojo-suave:   #fef2f2;
+            --dorado:       #c9a84c;
         }
 
-        html { scroll-behavior: smooth; }
-
-        body {
+        html, body {
+            height: 100%;
             font-family: 'Inter', system-ui, sans-serif;
-            background: var(--crema);
             color: var(--gris-texto);
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
         }
 
         a { color: inherit; text-decoration: none; }
 
-        /* ── Header ─────────────────────────────────────────────────────────── */
-        .site-header {
+        /* ── Layout dos columnas ────────────────────────────────────────────── */
+        .page {
+            display: flex;
+            min-height: 100vh;
+        }
+
+        /* ── Panel izquierdo ────────────────────────────────────────────────── */
+        .left-panel {
+            width: 380px;
+            flex-shrink: 0;
             background: var(--verde-oscuro);
-            padding: 1rem 2rem;
+            position: sticky;
+            top: 0;
+            height: 100vh;
+            overflow: hidden;
             display: flex;
+            flex-direction: column;
             align-items: center;
-            justify-content: space-between;
-            gap: 1rem;
+            justify-content: center;
+            padding: 2.5rem;
+            text-align: center;
+            z-index: 10;
         }
 
-        .header-brand {
+        /* Patrón decorativo de fondo */
+        .left-panel::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background:
+                radial-gradient(ellipse at 20% 80%, rgba(64,145,108,.25) 0%, transparent 55%),
+                radial-gradient(ellipse at 80% 20%, rgba(45,106,79,.3) 0%, transparent 50%);
+        }
+
+        /* Patrón geométrico sutil */
+        .left-panel::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.03'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+        }
+
+        .left-content {
+            position: relative;
+            z-index: 1;
             display: flex;
+            flex-direction: column;
             align-items: center;
-            gap: .75rem;
+            gap: 1.25rem;
         }
 
-        .header-brand img {
-            height: 50px;
-            width: auto;
-            opacity: .9;
+        .left-logo {
+            width: 90px;
+            height: 90px;
+            object-fit: contain;
+            filter: drop-shadow(0 4px 12px rgba(0,0,0,.3));
+            border-radius: 50%;
+            background: rgba(255,255,255,.08);
+            padding: 12px;
         }
 
-        .header-brand-text strong {
-            display: block;
-            font-size: .9rem;
+        .left-divider {
+            width: 40px;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, var(--dorado), transparent);
+            border-radius: 2px;
+        }
+
+        .left-title {
+            font-family: 'Playfair Display', Georgia, serif;
+            font-size: 1.6rem;
             font-weight: 700;
             color: #fff;
             line-height: 1.2;
         }
 
-        .header-brand-text span {
-            font-size: .7rem;
-            color: rgba(255,255,255,.55);
-        }
-
-        .header-tag {
-            font-size: .72rem;
+        .left-subtitle {
+            font-size: .8rem;
             font-weight: 600;
-            color: rgba(255,255,255,.6);
-            letter-spacing: .06em;
-            text-transform: uppercase;
+            color: rgba(255,255,255,.65);
+            letter-spacing: .04em;
+            line-height: 1.5;
         }
 
-        /* ── Contenido principal ────────────────────────────────────────────── */
-        .main {
+        .left-tagline {
+            font-size: .72rem;
+            color: rgba(255,255,255,.4);
+            line-height: 1.7;
+            max-width: 240px;
+            margin-top: .25rem;
+        }
+
+        /* Hoja decorativa SVG */
+        .left-leaf {
+            position: absolute;
+            bottom: -20px;
+            right: -20px;
+            width: 160px;
+            opacity: .06;
+        }
+
+        .left-leaf-tl {
+            position: absolute;
+            top: -20px;
+            left: -20px;
+            width: 120px;
+            opacity: .05;
+            transform: rotate(180deg);
+        }
+
+        /* ── Panel derecho ──────────────────────────────────────────────────── */
+        .right-panel {
             flex: 1;
-            max-width: 860px;
-            margin: 0 auto;
-            width: 100%;
-            padding: 2.5rem 1.5rem 4rem;
-        }
-
-        /* ── Banner de estado ───────────────────────────────────────────────── */
-        .status-banner {
-            border-radius: 14px;
-            padding: 1.25rem 1.5rem;
+            background: var(--crema);
+            min-height: 100vh;
+            overflow-y: auto;
             display: flex;
-            align-items: center;
-            gap: 1rem;
-            margin-bottom: 2rem;
-            border: 2px solid;
+            flex-direction: column;
         }
 
-        .status-banner.valido {
-            background: var(--verde-suave);
-            border-color: #74c69d;
+        .right-inner {
+            flex: 1;
+            max-width: 560px;
+            margin: 0 auto;
+            padding: 3rem 2rem 4rem;
+            width: 100%;
         }
 
-        .status-banner.anulado {
-            background: var(--rojo-suave);
-            border-color: #fca5a5;
-        }
-
-        .status-icon {
-            width: 48px; height: 48px;
-            border-radius: 50%;
-            display: flex; align-items: center; justify-content: center;
-            flex-shrink: 0;
-        }
-
-        .status-banner.valido .status-icon { background: #40916c; }
-        .status-banner.anulado .status-icon { background: var(--rojo); }
-        .status-icon svg { width: 26px; height: 26px; color: #fff; }
-
-        .status-text h2 { font-size: 1.05rem; font-weight: 700; margin-bottom: .2rem; }
-        .status-banner.valido  .status-text h2 { color: var(--verde-oscuro); }
-        .status-banner.anulado .status-text h2 { color: var(--rojo); }
-        .status-text p { font-size: .82rem; color: var(--gris-medio); line-height: 1.4; }
-
-        /* ── Tarjeta del certificado ─────────────────────────────────────────── */
-        .cert-card {
-            background: var(--blanco);
-            border-radius: 18px;
-            box-shadow: 0 4px 32px rgba(26,61,43,.10), 0 1px 4px rgba(0,0,0,.06);
-            overflow: hidden;
-            margin-bottom: 1.75rem;
-            border: 1px solid var(--gris-borde);
-        }
-
-        /* Franja decorativa superior */
-        .cert-card-top {
-            background: linear-gradient(135deg, var(--verde-oscuro) 0%, var(--verde-medio) 60%, var(--verde-claro) 100%);
-            padding: 1.75rem 2rem;
-            position: relative;
-            overflow: hidden;
-        }
-
-        .cert-card-top::after {
-            content: '';
-            position: absolute;
-            bottom: -1px; left: 0; right: 0;
-            height: 24px;
-            background: var(--blanco);
-            border-radius: 24px 24px 0 0;
-        }
-
-        .cert-card-top::before {
-            content: '';
-            position: absolute;
-            inset: 0;
-            background: url("data:image/svg+xml,%3Csvg width='40' height='40' viewBox='0 0 40 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='%23ffffff' fill-opacity='0.04'%3E%3Cpath d='M20 20.5V18H0v5h5v5H0v5h20v-2.5h5V30H20v-5h5v-2.5H20zm5 5V23h5v2.5H25zM40 0H15v5H0v5h40V0z'/%3E%3C/g%3E%3C/svg%3E") repeat;
-        }
-
-        .cert-badge {
-            position: relative;
-            z-index: 1;
+        /* ── Logo pequeño en derecha ────────────────────────────────────────── */
+        .right-logo-bar {
             display: flex;
             align-items: center;
             gap: .65rem;
+            margin-bottom: 2rem;
         }
 
-        .cert-badge-icon {
-            width: 42px; height: 42px;
-            background: rgba(255,255,255,.15);
-            border-radius: 50%;
-            display: flex; align-items: center; justify-content: center;
-            backdrop-filter: blur(4px);
+        .right-logo-bar img {
+            height: 36px;
+            width: auto;
         }
 
-        .cert-badge-icon svg { width: 22px; height: 22px; color: var(--dorado-claro); }
-
-        .cert-badge-text strong { display: block; font-size: .78rem; font-weight: 700; color: rgba(255,255,255,.7); text-transform: uppercase; letter-spacing: .06em; }
-        .cert-badge-text span   { font-size: 1.05rem; font-weight: 700; color: #fff; }
-
-        /* Cuerpo de la tarjeta */
-        .cert-body {
-            padding: 1.5rem 2rem 2rem;
-        }
-
-        .cert-name {
-            font-family: 'Playfair Display', Georgia, serif;
-            font-size: 2rem;
+        .right-logo-bar-text strong {
+            display: block;
+            font-size: .8rem;
             font-weight: 700;
             color: var(--verde-oscuro);
-            line-height: 1.15;
-            margin-bottom: .5rem;
+            line-height: 1.2;
         }
 
-        .cert-logro {
-            font-size: .9rem;
-            color: var(--gris-medio);
-            margin-bottom: 1.5rem;
-            line-height: 1.6;
-        }
-
-        /* Grid de datos */
-        .cert-grid {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 1.1rem 1.5rem;
-            padding-top: 1.5rem;
-            border-top: 1px solid var(--gris-borde);
-        }
-
-        .cert-field label {
-            display: block;
+        .right-logo-bar-text span {
             font-size: .68rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: .08em;
             color: var(--gris-medio);
-            margin-bottom: .3rem;
         }
 
-        .cert-field span {
-            font-size: .9rem;
-            font-weight: 600;
-            color: var(--gris-texto);
-        }
-
-        .cert-field.accent span { color: var(--verde-oscuro); }
-
-        /* Firma */
-        .cert-firma {
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-            margin-top: 1.5rem;
-            padding-top: 1.5rem;
-            border-top: 1px solid var(--gris-borde);
-        }
-
-        .firma-img {
-            max-height: 52px;
-            max-width: 140px;
-            object-fit: contain;
-            opacity: .85;
-        }
-
-        .firma-texto strong {
-            display: block;
-            font-size: .875rem;
+        /* ── Título sección ─────────────────────────────────────────────────── */
+        .verify-title {
+            font-size: 1.4rem;
             font-weight: 700;
             color: var(--verde-oscuro);
+            margin-bottom: .4rem;
         }
 
-        .firma-texto span {
-            font-size: .78rem;
+        .verify-intro {
+            font-size: .85rem;
             color: var(--gris-medio);
-        }
-
-        /* ── Panel de verificación ──────────────────────────────────────────── */
-        .verify-panel {
-            display: grid;
-            grid-template-columns: 1fr auto;
-            gap: 1.5rem;
-            align-items: start;
-            background: var(--blanco);
-            border-radius: 14px;
-            border: 1px solid var(--gris-borde);
-            box-shadow: 0 1px 4px rgba(0,0,0,.06);
-            padding: 1.5rem;
+            line-height: 1.6;
             margin-bottom: 1.75rem;
         }
 
-        .verify-info h3 {
-            font-size: .85rem;
-            font-weight: 700;
-            color: var(--verde-oscuro);
-            margin-bottom: .65rem;
-            display: flex;
-            align-items: center;
-            gap: .45rem;
-        }
-
-        .verify-info h3 svg { width: 15px; height: 15px; }
-
-        .verify-url {
-            display: flex;
-            align-items: center;
-            gap: .5rem;
-            background: var(--crema);
-            border: 1px solid var(--gris-borde);
-            border-radius: 8px;
-            padding: .55rem .85rem;
-            margin-bottom: .75rem;
-        }
-
-        .verify-url code {
-            font-family: monospace;
-            font-size: .78rem;
-            color: var(--gris-texto);
-            word-break: break-all;
-            flex: 1;
-        }
-
-        .btn-copy {
+        /* ── Badge de estado ────────────────────────────────────────────────── */
+        .status-badge {
             display: inline-flex;
             align-items: center;
-            gap: .35rem;
-            padding: .4rem .75rem;
+            gap: .5rem;
+            padding: .55rem 1.1rem;
+            border-radius: 999px;
+            font-size: .82rem;
+            font-weight: 700;
+            margin-bottom: 1.75rem;
+            border: 2px solid;
+        }
+
+        .status-badge.valido {
             background: var(--verde-suave);
-            border: 1.5px solid #b7e4c7;
-            border-radius: 6px;
-            font-size: .75rem;
-            font-weight: 600;
-            color: var(--verde-medio);
-            cursor: pointer;
-            transition: background .15s;
-            flex-shrink: 0;
-            font-family: inherit;
+            border-color: #74c69d;
+            color: var(--verde-oscuro);
         }
 
-        .btn-copy:hover { background: #b7e4c7; }
-        .btn-copy svg { width: 13px; height: 13px; }
+        .status-badge.anulado {
+            background: var(--rojo-suave);
+            border-color: #fca5a5;
+            color: var(--rojo);
+        }
 
-        .verify-meta {
-            font-size: .78rem;
+        .status-badge.neutral {
+            background: #f3f4f6;
+            border-color: var(--gris-borde);
             color: var(--gris-medio);
-            line-height: 1.7;
         }
 
-        .verify-meta strong { color: var(--gris-texto); }
+        .status-badge svg { width: 16px; height: 16px; }
 
-        /* QR */
-        .qr-wrap {
+        /* ── Mensaje de error / vacío ───────────────────────────────────────── */
+        .info-box {
+            background: var(--blanco);
+            border: 1.5px solid var(--gris-borde);
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin-bottom: 1.75rem;
+            font-size: .875rem;
+            color: var(--gris-medio);
+            line-height: 1.6;
+        }
+
+        .info-box.error {
+            background: var(--rojo-suave);
+            border-color: #fecaca;
+            color: #b91c1c;
+        }
+
+        /* ── Checklist de datos ─────────────────────────────────────────────── */
+        .cert-checklist {
+            display: flex;
+            flex-direction: column;
+            gap: .6rem;
+            margin-bottom: 2rem;
+        }
+
+        .check-item {
+            display: flex;
+            align-items: flex-start;
+            gap: .75rem;
+            padding: .85rem 1rem;
+            background: var(--blanco);
+            border: 1px solid var(--gris-borde);
+            border-radius: 10px;
+            transition: box-shadow .15s;
+        }
+
+        .check-item:hover { box-shadow: 0 2px 8px rgba(26,61,43,.06); }
+
+        .check-icon {
+            width: 22px;
+            height: 22px;
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
+
+        .check-icon.valid  { color: var(--verde-medio); }
+        .check-icon.dimmed { color: var(--gris-medio);  }
+
+        .check-content { flex: 1; min-width: 0; }
+
+        .check-label {
+            display: block;
+            font-size: .65rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: .07em;
+            color: var(--gris-medio);
+            margin-bottom: .2rem;
+        }
+
+        .check-value {
+            font-size: .9rem;
+            font-weight: 600;
+            color: var(--gris-texto);
+            word-break: break-word;
+        }
+
+        .check-item.accent .check-value { color: var(--verde-oscuro); }
+
+        /* ── Separador ──────────────────────────────────────────────────────── */
+        .divider {
+            border: none;
+            border-top: 1px solid var(--gris-borde);
+            margin: 1.75rem 0;
+        }
+
+        /* ── Medalla SVG ────────────────────────────────────────────────────── */
+        .medal-wrap {
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: .5rem;
+            gap: .75rem;
+            margin-bottom: 1.75rem;
         }
 
-        .qr-wrap img {
-            width: 110px; height: 110px;
-            border-radius: 8px;
-            border: 3px solid var(--verde-suave);
-            padding: 4px;
-            background: #fff;
-        }
-
-        .qr-label {
-            font-size: .68rem;
+        .medal-label {
+            font-size: .72rem;
             color: var(--gris-medio);
             text-align: center;
-            line-height: 1.4;
+            letter-spacing: .04em;
+            text-transform: uppercase;
+            font-weight: 600;
         }
 
-        /* ── Botones de acción ──────────────────────────────────────────────── */
-        .cert-actions {
+        /* ── Código único ───────────────────────────────────────────────────── */
+        .cert-code-box {
+            background: var(--blanco);
+            border: 1.5px solid var(--gris-borde);
+            border-radius: 10px;
+            padding: .85rem 1rem;
             display: flex;
+            align-items: center;
+            justify-content: space-between;
             gap: .75rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .cert-code-label {
+            font-size: .7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: .06em;
+            color: var(--gris-medio);
+            display: block;
+            margin-bottom: .2rem;
+        }
+
+        .cert-code-value {
+            font-family: monospace;
+            font-size: .82rem;
+            color: var(--gris-texto);
+            word-break: break-all;
+        }
+
+        .btn-copy-code {
+            display: inline-flex;
+            align-items: center;
+            gap: .3rem;
+            padding: .4rem .7rem;
+            background: var(--verde-suave);
+            border: 1.5px solid #b7e4c7;
+            border-radius: 6px;
+            font-size: .72rem;
+            font-weight: 600;
+            color: var(--verde-medio);
+            cursor: pointer;
+            font-family: inherit;
+            transition: background .15s;
+            flex-shrink: 0;
+        }
+        .btn-copy-code:hover { background: #b7e4c7; }
+        .btn-copy-code svg { width: 12px; height: 12px; }
+
+        /* ── Compartir LinkedIn ─────────────────────────────────────────────── */
+        .share-bar {
+            display: flex;
+            gap: .65rem;
             flex-wrap: wrap;
         }
 
@@ -481,265 +473,310 @@ $estado_texto = $valid ? 'Certificado válido' : 'Certificado anulado';
             display: inline-flex;
             align-items: center;
             gap: .5rem;
-            padding: .65rem 1.25rem;
+            padding: .6rem 1.1rem;
             background: #0a66c2;
             color: #fff;
             border-radius: 8px;
-            font-size: .875rem;
+            font-size: .82rem;
             font-weight: 600;
-            transition: opacity .15s, transform .15s;
-            box-shadow: 0 2px 8px rgba(10,102,194,.3);
+            transition: opacity .15s;
+            box-shadow: 0 2px 8px rgba(10,102,194,.25);
         }
+        .btn-linkedin:hover { opacity: .88; }
+        .btn-linkedin svg { width: 15px; height: 15px; }
 
-        .btn-linkedin:hover { opacity: .9; transform: translateY(-1px); }
-        .btn-linkedin svg { width: 16px; height: 16px; }
-
-        .btn-share {
-            display: inline-flex;
-            align-items: center;
-            gap: .5rem;
-            padding: .65rem 1.1rem;
+        /* ── Footer del panel derecho ───────────────────────────────────────── */
+        .right-footer {
             background: var(--blanco);
-            color: var(--gris-texto);
-            border: 1.5px solid var(--gris-borde);
-            border-radius: 8px;
-            font-size: .875rem;
-            font-weight: 500;
-            cursor: pointer;
-            font-family: inherit;
-            transition: background .15s;
-        }
-
-        .btn-share:hover { background: #f3f4f6; }
-        .btn-share svg { width: 15px; height: 15px; }
-
-        /* ── Footer ─────────────────────────────────────────────────────────── */
-        .site-footer {
-            background: var(--verde-oscuro);
-            color: rgba(255,255,255,.55);
+            border-top: 1px solid var(--gris-borde);
+            padding: 1rem 2rem;
+            font-size: .72rem;
+            color: var(--gris-medio);
             text-align: center;
-            padding: 1.25rem 1rem;
-            font-size: .78rem;
-            line-height: 1.8;
+            line-height: 1.7;
         }
-
-        .site-footer a { color: rgba(255,255,255,.75); }
-        .site-footer a:hover { color: #fff; }
 
         /* ── Responsive ─────────────────────────────────────────────────────── */
+        @media (max-width: 820px) {
+            .left-panel { width: 300px; }
+            .left-title  { font-size: 1.3rem; }
+        }
+
         @media (max-width: 640px) {
-            .cert-name { font-size: 1.5rem; }
-            .cert-grid { grid-template-columns: 1fr; }
-            .verify-panel { grid-template-columns: 1fr; }
-            .qr-wrap { flex-direction: row; justify-content: flex-start; }
-            .cert-body { padding: 1.25rem; }
-            .cert-card-top { padding: 1.25rem; }
-            .main { padding: 1.5rem 1rem 3rem; }
+            .page { flex-direction: column; }
+
+            .left-panel {
+                width: 100%;
+                height: auto;
+                position: relative;
+                padding: 2rem 1.5rem;
+                min-height: 0;
+            }
+
+            .left-logo { width: 64px; height: 64px; padding: 8px; }
+            .left-title { font-size: 1.2rem; }
+            .left-tagline { display: none; }
+
+            .right-panel { min-height: auto; }
+            .right-inner { padding: 1.75rem 1.25rem 3rem; }
         }
     </style>
 </head>
 <body>
 
-    <!-- Header -->
-    <header class="site-header">
-        <a href="<?= DOMAIN_PRINCIPAL ?>" class="header-brand">
-            <img src="<?= BASE_URL ?>/assets/img/logo.png" alt="Industria Agroecológica Peruana">
-            <div class="header-brand-text">
-                <strong>Academy</strong>
-                <span>Industria Agroecológica Peruana</span>
-            </div>
-        </a>
-        <span class="header-tag">Verificación de certificados</span>
-    </header>
+<div class="page">
 
-    <main class="main">
+    <!-- ─── Panel izquierdo ───────────────────────────────────────────────── -->
+    <aside class="left-panel">
 
-        <!-- Banner de estado -->
-        <div class="status-banner <?= $estado_clase ?>">
-            <div class="status-icon">
-                <?php if ($valid): ?>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                <?php else: ?>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                <?php endif; ?>
-            </div>
-            <div class="status-text">
-                <h2><?= $estado_texto ?></h2>
-                <?php if ($valid): ?>
-                    <p>Este certificado es auténtico y ha sido emitido por Industria Agroecológica Peruana. Código verificado!.</p>
-                <?php else: ?>
-                    <p>Este certificado fue anulado<?php if ($e['anulado_at']): ?> el <?= htmlspecialchars(date('d/m/Y', strtotime($e['anulado_at'])), ENT_QUOTES, 'UTF-8') ?><?php endif; ?>.
-                    <?php if ($e['anulado_motivo']): ?>
-                        Motivo: <?= htmlspecialchars($e['anulado_motivo'], ENT_QUOTES, 'UTF-8') ?>
-                    <?php endif; ?></p>
-                <?php endif; ?>
-            </div>
+        <!-- Hoja decorativa esquina inferior derecha -->
+        <svg class="left-leaf" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M190 10 C190 10 20 30 10 190 C60 140 120 80 190 10Z" fill="white"/>
+            <path d="M150 10 C150 10 10 60 10 150 C50 110 100 60 150 10Z" fill="white"/>
+        </svg>
+
+        <!-- Hoja decorativa esquina superior izquierda -->
+        <svg class="left-leaf-tl" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M190 10 C190 10 20 30 10 190 C60 140 120 80 190 10Z" fill="white"/>
+        </svg>
+
+        <div class="left-content">
+            <img src="<?= BASE_URL ?>/assets/img/logo.png"
+                 alt="Logo Industria Agroecológica Tocache SAC"
+                 class="left-logo">
+
+            <div class="left-divider"></div>
+
+            <h1 class="left-title">Academy</h1>
+
+            <p class="left-subtitle">Industria Agroecológica Tocache SAC</p>
+
+            <p class="left-tagline">
+                Sistema de certificados digitales verificables.
+                Accede a la autenticidad de tus credenciales académicas en línea.
+            </p>
         </div>
+    </aside>
 
-        <!-- Tarjeta del certificado -->
-        <div class="cert-card">
+    <!-- ─── Panel derecho ─────────────────────────────────────────────────── -->
+    <div class="right-panel">
+        <div class="right-inner">
 
-            <div class="cert-card-top">
-                <div class="cert-badge">
-                    <div class="cert-badge-icon">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/></svg>
-                    </div>
-                    <div class="cert-badge-text">
-                        <strong>Certificado de participación</strong>
-                        <span><?= htmlspecialchars($e['cert_titulo'], ENT_QUOTES, 'UTF-8') ?></span>
-                    </div>
+            <!-- Logo pequeño -->
+            <div class="right-logo-bar">
+                <img src="<?= BASE_URL ?>/assets/img/logo.png" alt="Logo">
+                <div class="right-logo-bar-text">
+                    <strong>Industria Agroecológica Tocache SAC</strong>
+                    <span>Verificación de certificados</span>
                 </div>
             </div>
 
-            <div class="cert-body">
-                <p class="cert-name"><?= htmlspecialchars($e['nombre_completo'], ENT_QUOTES, 'UTF-8') ?></p>
+            <h2 class="verify-title">Verificación de Certificado</h2>
+            <p class="verify-intro">
+                Industria Agroecológica Tocache SAC certifica que el siguiente certificado es válido y fue emitido por nuestra institución.
+            </p>
 
-                <?php if ($e['descripcion_logro']): ?>
-                <p class="cert-logro"><?= htmlspecialchars($e['descripcion_logro'], ENT_QUOTES, 'UTF-8') ?></p>
-                <?php else: ?>
-                <p class="cert-logro">Por haber participado satisfactoriamente en el curso.</p>
+            <?php if ($code === ''): ?>
+            <!-- Sin código -->
+            <span class="status-badge neutral">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                Código no proporcionado
+            </span>
+            <div class="info-box">
+                Ingresa un código de certificado en la URL para verificar su autenticidad.<br>
+                Ejemplo: <code style="font-size:.82rem"><?= VERIFY_URL ?>/?code=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx</code>
+            </div>
+
+            <?php elseif ($error && !$found): ?>
+            <!-- Error / no encontrado -->
+            <span class="status-badge anulado">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                Código no válido
+            </span>
+            <div class="info-box error">
+                <?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?> Verifica que el código sea correcto e inténtalo de nuevo.
+            </div>
+
+            <?php elseif ($found): ?>
+
+            <?php if ($valid): ?>
+            <!-- Certificado válido -->
+            <span class="status-badge valido">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                Certificado Válido
+            </span>
+            <?php else: ?>
+            <!-- Certificado anulado -->
+            <span class="status-badge anulado">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                Certificado Anulado
+            </span>
+            <?php endif; ?>
+
+            <!-- Checklist de datos -->
+            <div class="cert-checklist">
+
+                <div class="check-item accent">
+                    <svg class="check-icon <?= $valid ? 'valid' : 'dimmed' ?>" viewBox="0 0 24 24" fill="currentColor">
+                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                    </svg>
+                    <div class="check-content">
+                        <span class="check-label">Participante</span>
+                        <span class="check-value"><?= htmlspecialchars($found['nombre_completo'], ENT_QUOTES, 'UTF-8') ?></span>
+                    </div>
+                </div>
+
+                <div class="check-item">
+                    <svg class="check-icon <?= $valid ? 'valid' : 'dimmed' ?>" viewBox="0 0 24 24" fill="currentColor">
+                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                    </svg>
+                    <div class="check-content">
+                        <span class="check-label">Curso</span>
+                        <span class="check-value"><?= htmlspecialchars($found['curso_nombre'], ENT_QUOTES, 'UTF-8') ?></span>
+                    </div>
+                </div>
+
+                <div class="check-item">
+                    <svg class="check-icon <?= $valid ? 'valid' : 'dimmed' ?>" viewBox="0 0 24 24" fill="currentColor">
+                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                    </svg>
+                    <div class="check-content">
+                        <span class="check-label">Edición</span>
+                        <span class="check-value"><?= htmlspecialchars($found['nombre_edicion'], ENT_QUOTES, 'UTF-8') ?></span>
+                    </div>
+                </div>
+
+                <div class="check-item">
+                    <svg class="check-icon <?= $valid ? 'valid' : 'dimmed' ?>" viewBox="0 0 24 24" fill="currentColor">
+                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                    </svg>
+                    <div class="check-content">
+                        <span class="check-label">Inicio</span>
+                        <span class="check-value"><?= htmlspecialchars(fmt_fecha($found['fecha_inicio']), ENT_QUOTES, 'UTF-8') ?></span>
+                    </div>
+                </div>
+
+                <div class="check-item">
+                    <svg class="check-icon <?= $valid ? 'valid' : 'dimmed' ?>" viewBox="0 0 24 24" fill="currentColor">
+                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                    </svg>
+                    <div class="check-content">
+                        <span class="check-label">Fin</span>
+                        <span class="check-value"><?= htmlspecialchars(fmt_fecha($found['fecha_fin']), ENT_QUOTES, 'UTF-8') ?></span>
+                    </div>
+                </div>
+
+                <?php if ($found['total_horas']): ?>
+                <div class="check-item">
+                    <svg class="check-icon <?= $valid ? 'valid' : 'dimmed' ?>" viewBox="0 0 24 24" fill="currentColor">
+                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                    </svg>
+                    <div class="check-content">
+                        <span class="check-label">Horas</span>
+                        <span class="check-value"><?= (int)$found['total_horas'] ?>h académicas</span>
+                    </div>
+                </div>
                 <?php endif; ?>
 
-                <div class="cert-grid">
-                    <div class="cert-field accent">
-                        <label>Curso</label>
-                        <span><?= htmlspecialchars($e['curso_nombre'], ENT_QUOTES, 'UTF-8') ?></span>
+                <?php if ($found['instructor']): ?>
+                <div class="check-item">
+                    <svg class="check-icon <?= $valid ? 'valid' : 'dimmed' ?>" viewBox="0 0 24 24" fill="currentColor">
+                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                    </svg>
+                    <div class="check-content">
+                        <span class="check-label">Instructor</span>
+                        <span class="check-value"><?= htmlspecialchars($found['instructor'], ENT_QUOTES, 'UTF-8') ?></span>
                     </div>
-                    <div class="cert-field">
-                        <label>Fecha de emisión</label>
-                        <span><?= htmlspecialchars($fecha_emision, ENT_QUOTES, 'UTF-8') ?></span>
-                    </div>
-                    <?php if ($e['total_horas']): ?>
-                    <div class="cert-field">
-                        <label>Duración</label>
-                        <span><?= (int)$e['total_horas'] ?> horas académicas</span>
-                    </div>
-                    <?php endif; ?>
-                    <?php if ($e['instructor']): ?>
-                    <div class="cert-field">
-                        <label>Instructor</label>
-                        <span><?= htmlspecialchars($e['instructor'], ENT_QUOTES, 'UTF-8') ?></span>
-                    </div>
-                    <?php endif; ?>
-                    <?php if ($e['dni']): ?>
-                    <div class="cert-field">
-                        <label>DNI</label>
-                        <span><?= htmlspecialchars($e['dni'], ENT_QUOTES, 'UTF-8') ?></span>
-                    </div>
-                    <?php endif; ?>
-                    <?php if ($e['profesion']): ?>
-                    <div class="cert-field">
-                        <label>Profesión</label>
-                        <span><?= htmlspecialchars($e['profesion'], ENT_QUOTES, 'UTF-8') ?></span>
-                    </div>
-                    <?php endif; ?>
                 </div>
+                <?php endif; ?>
 
-                <!-- Firma -->
-                <div class="cert-firma">
-                    <?php
-                    $firma_path = $e['firma_imagen_path']
-                        ? CERT_IMG_PATH . '/' . $e['firma_imagen_path']
-                        : null;
-                    ?>
-                    <?php if ($firma_path && file_exists($firma_path)): ?>
-                        <img class="firma-img"
-                             src="<?= htmlspecialchars(BASE_URL . '/assets/img/certificados/' . $e['firma_imagen_path'], ENT_QUOTES, 'UTF-8') ?>"
-                             alt="Firma de <?= htmlspecialchars($e['firma_nombre'], ENT_QUOTES, 'UTF-8') ?>">
-                    <?php endif; ?>
-                    <div class="firma-texto">
-                        <strong><?= htmlspecialchars($e['firma_nombre'], ENT_QUOTES, 'UTF-8') ?></strong>
-                        <span><?= htmlspecialchars($e['firma_cargo'], ENT_QUOTES, 'UTF-8') ?></span>
-                    </div>
-                </div>
-            </div>
-        </div>
+            </div><!-- /.cert-checklist -->
 
-        <!-- Panel de verificación con QR -->
-        <div class="verify-panel">
-            <div class="verify-info">
-                <h3>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                    Verificación en línea
-                </h3>
-                <div class="verify-url">
-                    <code><?= htmlspecialchars($url_verificacion, ENT_QUOTES, 'UTF-8') ?></code>
-                    <button class="btn-copy" onclick="copyUrl()" id="btn-copy-url">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-                        Copiar
-                    </button>
-                </div>
-                <div class="verify-meta">
-                    <strong>Código único:</strong> <?= htmlspecialchars($e['codigo_unico'], ENT_QUOTES, 'UTF-8') ?><br>
-                    <strong>Emitido por:</strong> Industria Agroecológica Peruana<br>
-                    <strong>Estado:</strong> <?= $valid ? '<span style="color:#2d6a4f;font-weight:600">Válido y activo</span>' : '<span style="color:#dc2626;font-weight:600">Anulado</span>' ?>
-                </div>
-            </div>
+            <hr class="divider">
 
-            <?php if ($valid && $url_qr !== ''): ?>
-            <div class="qr-wrap">
-                <img src="<?= htmlspecialchars($url_qr, ENT_QUOTES, 'UTF-8') ?>"
-                     alt="Código QR de verificación"
-                     onerror="this.style.display='none'">
-                <span class="qr-label">Escanear para<br>verificar</span>
+            <!-- Medalla / sello SVG -->
+            <?php if ($valid): ?>
+            <div class="medal-wrap">
+                <svg viewBox="0 0 100 130" fill="none" xmlns="http://www.w3.org/2000/svg" width="80" height="104" aria-label="Sello de certificado válido">
+                    <!-- Cintas -->
+                    <polygon points="28,4 44,4 44,60 28,76" fill="#1a3d2b"/>
+                    <polygon points="56,4 72,4 72,76 56,60" fill="#2d6a4f"/>
+                    <polygon points="28,4 44,4 36,14" fill="#0f2619"/>
+                    <polygon points="56,4 72,4 64,14" fill="#1a3d2b"/>
+                    <!-- Círculo exterior (sombra) -->
+                    <circle cx="50" cy="93" r="34" fill="rgba(0,0,0,.15)"/>
+                    <!-- Círculo exterior -->
+                    <circle cx="50" cy="91" r="34" fill="#1a3d2b"/>
+                    <!-- Anillo dorado -->
+                    <circle cx="50" cy="91" r="29" fill="none" stroke="#c9a84c" stroke-width="2"/>
+                    <!-- Círculo interior -->
+                    <circle cx="50" cy="91" r="26" fill="#2d6a4f"/>
+                    <!-- Checkmark dorado -->
+                    <path d="M36 91 L45 100 L64 81" stroke="#f0d080" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span class="medal-label">Certificado auténtico verificado</span>
             </div>
             <?php endif; ?>
-        </div>
 
-        <!-- Acciones -->
-        <?php if ($valid): ?>
-        <div class="cert-actions">
+            <!-- Código único truncado -->
+            <!-- 
+            <div class="cert-code-box">
+                <div>
+                    <span class="cert-code-label">Código único</span>
+                    <span class="cert-code-value"><?= htmlspecialchars(substr($found['codigo_unico'], 0, 18), ENT_QUOTES, 'UTF-8') ?>…</span>
+                </div>
+                <button class="btn-copy-code" onclick="copyCode()" id="btn-copy-code" title="Copiar código completo">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                    Copiar
+                </button>
+            </div>
+            -->
+
+            <!-- Compartir en LinkedIn (solo si válido) 
+            <?php if ($valid): ?>
             <?php
             $li_url = 'https://www.linkedin.com/shareArticle?mini=true'
                 . '&url=' . urlencode($url_verificacion)
-                . '&title=' . urlencode($e['cert_titulo'])
-                . '&summary=' . urlencode($e['nombre_completo'] . ' — ' . $e['curso_nombre']);
+                . '&title=' . urlencode('Certificado de ' . $found['nombre_completo'])
+                . '&summary=' . urlencode($found['nombre_completo'] . ' completó el curso «' . $found['curso_nombre'] . '» — Industria Agroecológica Tocache SAC');
             ?>
-            <a href="<?= htmlspecialchars($li_url, ENT_QUOTES, 'UTF-8') ?>"
-               target="_blank" rel="noopener noreferrer" class="btn-linkedin">
-                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
-                Compartir en LinkedIn
-            </a>
-            <button class="btn-share" onclick="shareNative()">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-                Compartir
-            </button>
+            <div class="share-bar">
+                <a href="<?= htmlspecialchars($li_url, ENT_QUOTES, 'UTF-8') ?>"
+                   target="_blank" rel="noopener noreferrer" class="btn-linkedin">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
+                    Compartir en LinkedIn
+                </a>
+            </div>-->
+            <?php endif; ?>
+
+            <?php endif; /* $found */ ?>
+
+        </div><!-- /.right-inner -->
+
+        <!-- Footer del panel derecho -->
+        <div class="right-footer">
+            Certificado emitido por
+            <a href="<?= DOMAIN_PRINCIPAL ?>" target="_blank" rel="noopener" style="color:var(--verde-medio)">Industria Agroecológica Tocache SAC</a>.
+            La autenticidad de este documento puede verificarse en cualquier momento.
+            &copy; <?= date('Y') ?> — Desarrollado por AlfilTech
         </div>
-        <?php endif; ?>
+    </div><!-- /.right-panel -->
 
-    </main>
+</div><!-- /.page -->
 
-    <footer class="site-footer">
-        <div>
-            Este certificado fue emitido por
-            <a href="<?= DOMAIN_PRINCIPAL ?>" target="_blank" rel="noopener">Industria Agroecológica Peruana</a>.
-            La autenticidad de este documento puede verificarse en cualquier momento mediante el código único o el QR.
-        </div>
-        <div>&copy; <?= date('Y') ?> Industria Agroecológica Peruana — Desarrollado por AlfilTech</div>
-    </footer>
-
-    <script>
-    var verifyUrl = <?= json_encode($url_verificacion) ?>;
-
-    function copyUrl() {
-        navigator.clipboard.writeText(verifyUrl).then(function() {
-            var btn = document.getElementById('btn-copy-url');
-            btn.textContent = '¡Copiado!';
-            setTimeout(function() { btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;vertical-align:middle;margin-right:4px"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>Copiar'; }, 2000);
-        });
-    }
-
-    function shareNative() {
-        if (navigator.share) {
-            navigator.share({
-                title: <?= json_encode($e['cert_titulo']) ?>,
-                text:  <?= json_encode('Certificado de ' . $e['nombre_completo'] . ' — ' . $e['curso_nombre']) ?>,
-                url:   verifyUrl
-            });
-        } else {
-            copyUrl();
-        }
-    }
-    </script>
+<?php if ($found): ?>
+<script>
+var fullCode = <?= json_encode($found['codigo_unico']) ?>;
+function copyCode() {
+    navigator.clipboard.writeText(fullCode).then(function() {
+        var btn = document.getElementById('btn-copy-code');
+        btn.textContent = '¡Copiado!';
+        setTimeout(function() {
+            btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px;vertical-align:middle;margin-right:3px"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>Copiar';
+        }, 2000);
+    });
+}
+</script>
+<?php endif; ?>
 </body>
 </html>

@@ -2,11 +2,23 @@
 /**
  * admin/certificados/index.php
  * Listado de plantillas de certificado.
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 require_once __DIR__ . '/../../../core/auth.php';
 require_login();
+
+// POST: toggle activo de plantilla
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'toggle_activo') {
+    csrf_verify();
+    $cert_id = filter_var(isset($_POST['cert_id']) ? $_POST['cert_id'] : 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($cert_id) {
+        DB::query("UPDATE certificados SET activo = 1 - activo WHERE id = :id", [':id' => $cert_id]);
+        $_SESSION['flash'] = ['msg' => 'Estado de la plantilla actualizado.', 'tipo' => 'success'];
+    }
+    header('Location: ' . ADMIN_URL . '/certificados/index.php');
+    exit;
+}
 
 $certificados = DB::fetchAll(
     "SELECT c.id, c.curso_id, c.titulo, c.firma_nombre, c.firma_cargo, c.activo,
@@ -104,6 +116,12 @@ $admin_nombre = htmlspecialchars($_SESSION['admin_user'], ENT_QUOTES, 'UTF-8');
         .btn-view { background:var(--fondo); border-color:var(--gris-borde); color:var(--gris-texto); }
         .btn-view:hover { background:#e9eaec; }
         .btn-action svg { width:12px; height:12px; }
+        .btn-edit { background:#eff6ff; border-color:#bfdbfe; color:#1d4ed8; }
+        .btn-edit:hover { background:#dbeafe; }
+        .btn-deact { background:#fef2f2; border-color:#fecaca; color:#b91c1c; }
+        .btn-deact:hover { background:#fee2e2; }
+        .btn-act { background:var(--verde-suave); border-color:#b7e4c7; color:var(--verde-medio); }
+        .btn-act:hover { background:#b7e4c7; }
         .empty-row td { text-align:center; padding:3rem; color:var(--gris-medio); }
         .overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:99; }
         @media(max-width:768px) {
@@ -175,10 +193,29 @@ $admin_nombre = htmlspecialchars($_SESSION['admin_user'], ENT_QUOTES, 'UTF-8');
                         </td>
                         <td>
                             <div class="actions">
+                                <a href="<?= ADMIN_URL ?>/certificados/editar.php?id=<?= (int)$c['id'] ?>" class="btn-action btn-edit">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                                    Editar
+                                </a>
                                 <a href="<?= ADMIN_URL ?>/ediciones/index.php?curso_id=<?= (int)$c['curso_id'] ?>" class="btn-action btn-emit">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/></svg>
-                                    Ir a ediciones
+                                    Ediciones
                                 </a>
+                                <form method="POST" action="" style="display:inline;margin:0">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="action" value="toggle_activo">
+                                    <input type="hidden" name="cert_id" value="<?= (int)$c['id'] ?>">
+                                    <button type="submit" class="btn-action <?= $c['activo'] ? 'btn-deact' : 'btn-act' ?>"
+                                        onclick="return confirm('<?= $c['activo'] ? '¿Desactivar esta plantilla de certificado?' : '¿Activar esta plantilla de certificado?' ?>')">
+                                        <?php if ($c['activo']): ?>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+                                        Desactivar
+                                        <?php else: ?>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                                        Activar
+                                        <?php endif; ?>
+                                    </button>
+                                </form>
                             </div>
                         </td>
                     </tr>

@@ -1,7 +1,7 @@
 /**
  * public/assets/js/app.js
  * Utilidades globales del panel admin.
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 (function () {

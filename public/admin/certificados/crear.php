@@ -2,7 +2,7 @@
 /**
  * admin/certificados/crear.php
  * Crear plantilla de certificado con upload de imágenes.
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 require_once __DIR__ . '/../../../core/auth.php';
@@ -12,6 +12,13 @@ require_login();
 $cursos = DB::fetchAll(
     "SELECT id, nombre FROM cursos WHERE activo = 1 ORDER BY nombre ASC"
 );
+
+// Cursos que ya tienen plantilla activa (para advertencia JS y validación server-side)
+$ids_con_cert_activo = [];
+$rows_cert = DB::fetchAll("SELECT curso_id FROM certificados WHERE activo = 1");
+foreach ($rows_cert as $_row) {
+    $ids_con_cert_activo[] = (int)$_row['curso_id'];
+}
 
 $errors = [];
 $input  = [
@@ -37,7 +44,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors['curso_id'] = 'Selecciona un curso.';
     else {
         $curso_existe = DB::fetchOne("SELECT id FROM cursos WHERE id = :id AND activo = 1", [':id' => $curso_id]);
-        if (!$curso_existe) $errors['curso_id'] = 'Curso no válido.';
+        if (!$curso_existe) {
+            $errors['curso_id'] = 'Curso no válido.';
+        } else {
+            $cert_dup = DB::fetchOne(
+                "SELECT id FROM certificados WHERE curso_id = :cid AND activo = 1 LIMIT 1",
+                [':cid' => $curso_id]
+            );
+            if ($cert_dup) {
+                $errors['curso_id'] = 'Este curso ya tiene una plantilla de certificado activa. Edita la existente desde el listado.';
+            }
+        }
     }
 
     if ($input['titulo'] === '')
@@ -57,8 +74,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // ── Upload modelo_imagen (requerido) ──────────────────────────────────────
     $modelo_imagen = null;
-    if (empty($_FILES['modelo_imagen']['tmp_name'])) {
-        $errors['modelo_imagen'] = 'La imagen base del certificado es obligatoria.';
+    $has_modelo = isset($_FILES['modelo_imagen']) && $_FILES['modelo_imagen']['error'] !== UPLOAD_ERR_NO_FILE;
+    if (!$has_modelo || empty($_FILES['modelo_imagen']['tmp_name'])) {
+        if ($has_modelo && $_FILES['modelo_imagen']['error'] !== UPLOAD_ERR_OK) {
+            $errors['modelo_imagen'] = 'Error al subir la imagen (código ' . (int)$_FILES['modelo_imagen']['error'] . '). Verifica que el archivo no supere el límite permitido.';
+        } else {
+            $errors['modelo_imagen'] = 'La imagen base del certificado es obligatoria.';
+        }
     } else {
         $result = _upload_cert_image('modelo_imagen', 'modelo', ['image/jpeg','image/png']);
         if (is_string($result)) {
@@ -70,7 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // ── Upload firma_imagen (opcional) ────────────────────────────────────────
     $firma_imagen = null;
-    if (!empty($_FILES['firma_imagen']['tmp_name'])) {
+    if (isset($_FILES['firma_imagen']) && $_FILES['firma_imagen']['error'] !== UPLOAD_ERR_NO_FILE && !empty($_FILES['firma_imagen']['tmp_name'])) {
         $result = _upload_cert_image('firma_imagen', 'firma', ['image/jpeg','image/png']);
         if (is_string($result)) {
             $errors['firma_imagen'] = $result;
@@ -107,7 +129,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // ─── Helper de upload ─────────────────────────────────────────────────────────
-function _upload_cert_image(string $field, string $prefix, array $allowed_mime): array|string
+function _upload_cert_image($field, $prefix, $allowed_mime)
 {
     $file     = $_FILES[$field];
     $max_size = 5 * 1024 * 1024; // 5 MB
@@ -119,15 +141,25 @@ function _upload_cert_image(string $field, string $prefix, array $allowed_mime):
         return 'El archivo no puede superar 5 MB.';
     }
 
-    // Verificar MIME real con finfo
-    $finfo = new finfo(FILEINFO_MIME_TYPE);
-    $mime  = $finfo->file($file['tmp_name']);
-    if (!in_array($mime, $allowed_mime, true)) {
-        return 'Solo se permiten imágenes JPG o PNG.';
+    // Verificar MIME real — finfo con fallback a getimagesize()
+    $mime = false;
+    if (function_exists('finfo_open')) {
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime  = $finfo->file($file['tmp_name']);
+    }
+    if ($mime === false) {
+        // Fallback: getimagesize() está disponible en PHP 5.6 con GD
+        $info = getimagesize($file['tmp_name']);
+        if ($info !== false) {
+            $mime = $info['mime'];
+        }
+    }
+    if ($mime === false || !in_array($mime, $allowed_mime, true)) {
+        return 'Solo se permiten imágenes JPG o PNG (detectado: ' . ($mime ? $mime : 'desconocido') . ').';
     }
 
     $ext      = $mime === 'image/png' ? 'png' : 'jpg';
-    $filename = $prefix . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+    $filename = $prefix . '_' . time() . '_' . bin2hex(openssl_random_pseudo_bytes(4)) . '.' . $ext;
     $dest     = CERT_IMG_PATH . '/' . $filename;
 
     if (!is_dir(CERT_IMG_PATH)) {
@@ -209,6 +241,8 @@ $admin_nombre = htmlspecialchars($_SESSION['admin_user'], ENT_QUOTES, 'UTF-8');
         .field textarea { resize:vertical; min-height:80px; }
         .field.has-error input,.field.has-error textarea,.field.has-error select,.field.has-error .file-zone { border-color:#f87171; }
         .error-msg { font-size:.75rem; color:#dc2626; }
+        .alert-warn { background:#fffbeb; border:1px solid #fcd34d; color:#92400e; border-radius:var(--radio-sm); padding:.6rem .875rem; font-size:.8rem; display:none; align-items:center; gap:.5rem; margin-top:.4rem; }
+        .alert-warn svg { width:15px; height:15px; flex-shrink:0; }
         /* File upload zone */
         .file-zone { border:2px dashed var(--gris-borde); border-radius:var(--radio-sm); padding:1.5rem 1rem; text-align:center; cursor:pointer; transition:border-color var(--transition),background var(--transition); position:relative; }
         .file-zone:hover { border-color:var(--verde-claro); background:rgba(64,145,108,.03); }
@@ -276,6 +310,10 @@ $admin_nombre = htmlspecialchars($_SESSION['admin_user'], ENT_QUOTES, 'UTF-8');
                     <?php if (isset($errors['curso_id'])): ?>
                         <span class="error-msg"><?= htmlspecialchars($errors['curso_id'], ENT_QUOTES, 'UTF-8') ?></span>
                     <?php endif; ?>
+                    <div id="warn-cert-activo" class="alert-warn">
+                        <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
+                        Este curso ya tiene una plantilla activa. Para modificarla, edítala desde el listado de certificados.
+                    </div>
                 </div>
 
                 <div class="field full <?= isset($errors['titulo']) ? 'has-error' : '' ?>">
@@ -379,6 +417,25 @@ function toggleSidebar() {
     document.getElementById('sidebar').classList.toggle('open');
     document.getElementById('overlay').classList.toggle('open');
 }
+var cursosConCertActivo = <?= json_encode($ids_con_cert_activo) ?>;
+document.getElementById('curso_id').addEventListener('change', function() {
+    var selected = parseInt(this.value, 10);
+    var warn = document.getElementById('warn-cert-activo');
+    if (selected && cursosConCertActivo.indexOf(selected) !== -1) {
+        warn.style.display = 'flex';
+    } else {
+        warn.style.display = 'none';
+    }
+});
+// Mostrar advertencia si el valor ya está seleccionado al cargar (ej. tras POST con error)
+(function() {
+    var sel = document.getElementById('curso_id');
+    var selected = parseInt(sel.value, 10);
+    var warn = document.getElementById('warn-cert-activo');
+    if (selected && cursosConCertActivo.indexOf(selected) !== -1 && !document.querySelector('.error-msg')) {
+        warn.style.display = 'flex';
+    }
+})();
 function previewFile(input, previewId) {
     var preview = document.getElementById(previewId);
     var img = preview.querySelector('img');

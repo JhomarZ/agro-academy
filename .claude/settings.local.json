@@ -8,7 +8,18 @@
       "Bash(powershell:*)",
       "Bash(del \"C:\\\\xampp\\\\htdocs\\\\academy-agro\\\\debug_auth_.php\")",
       "Bash(python3:*)",
-      "Bash(php:*)"
+      "Bash(php:*)",
+      "Bash(dir C:\\\\xampp\\\\htdocs\\\\academy-agro\\\\public\\\\assets:*)",
+      "Bash(xargs sed:*)",
+      "Bash(xargs grep:*)",
+      "Bash(python:*)",
+      "Bash(powershell.exe:*)",
+      "Bash(cmd.exe:*)",
+      "Bash(del:*)",
+      "Bash(where php:*)",
+      "Bash(ls C:/xampp/htdocs/academy-agro/public/assets/img/generados/*.jpg)",
+      "Bash(dir C:\\\\xampp\\\\htdocs\\\\academy-agro\\\\public\\\\assets\\\\img\\\\generados:*)",
+      "Bash(find C:/xampp/htdocs/academy-agro/public/assets/img/generados -name \"*.jpg\" -delete)"
     ]
   }
 }

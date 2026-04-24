@@ -3,7 +3,7 @@
  * core/db.php
  * Clase DB — singleton PDO con prepared statements obligatorios.
  * Todos los métodos de acceso son estáticos para uso cómodo en toda la app.
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 require_once __DIR__ . '/config.php';

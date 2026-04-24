@@ -2,7 +2,7 @@
 /**
  * admin/participantes/index.php
  * Listado de participantes con búsqueda por nombre o DNI.
- * Academy — Industria Agroecológica Peruana | AlfilTech
+ * Academy — Industria Agroecológica Tocache SAC | AlfilTech
  */
 
 require_once __DIR__ . '/../../../core/auth.php';
