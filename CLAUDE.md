@@ -53,6 +53,8 @@ Archivos revisados y confirmados compatibles con PHP 5.6:
 | `public/admin/certificados/editar.php` | Compatible — sin type hints, sin return types, sin ??, sin match() — imágenes opcionales en edición |
 | `public/admin/includes/sidebar.php` | Compatible — sin type hints, sin return types, sin ??, sin match() |
 | `public/admin/includes/topbar.php` | Compatible — sin type hints, sin return types, sin ??, sin match() |
+| `public/registro/index.php` | Compatible — sin type hints, sin return types, sin ??, sin match() — sesión propia `ACADEMY_REG`, CSRF propio `reg_csrf_*`, no usa auth.php — upsert participante + insert matrícula |
+| `public/registro/buscar_dni.php` | Compatible — endpoint AJAX GET puro, retorna JSON con datos del participante por DNI o null |
 
 ## Estructura de carpetas
 
@@ -71,6 +73,9 @@ academy-agro/
     ├── .htaccess ✓
     ├── verify/
     │   └── index.php ✓         ← verificación pública — dos columnas, sin redirección en errores
+    ├── registro/
+    │   ├── index.php ✓         ← autoregistro público — inscripción en edición sin login
+    │   └── buscar_dni.php ✓    ← endpoint AJAX GET — busca participante por DNI, retorna JSON
     ├── assets/
     │   ├── css/app.css
     │   ├── js/app.js
@@ -235,9 +240,15 @@ Todos los módulos completados. Sistema funcional end-to-end. Código migrado a 
 
 ### Git — archivos de preparación
 
-- `.gitignore` — excluye `core/config.php`, archivos de debug, `img/qr/`, `img/certificados/`, logs, zips
+- `.gitignore` — excluye `core/config.php`, archivos de debug, `img/qr/`, `img/certificados/`, logs, zips — **`public/assets/img/generados/` NO está excluido**: agregar al `.gitignore` para evitar commitear imágenes generadas de certificados
 - `core/config.example.php` — plantilla con `DB_PASS = 'TU_PASSWORD_AQUI'`; los desarrolladores copian esto a `core/config.php`
 - `README.md` — descripción, requisitos, instrucciones de instalación y estructura
+- `schema.sql` — **ADVERTENCIA: esquema desactualizado**. No refleja la estructura actual: le faltan las tablas `ediciones` y `matriculas`, y `certificado_participante` referencia `participante_id` en lugar de `matricula_id`. No usar para crear la BD desde cero; crear las tablas faltantes manualmente según la documentación de "Base de datos — tablas" en este archivo.
+
+### Archivos de debug — no commitear
+
+- `public/admin/certificados/emitir_test.php` — archivo de prueba; **no está en `.gitignore`**, eliminarlo o agregarlo antes de subir a producción
+- `test_conexion.php` (raíz) y `debug_auth_.php` (raíz) — sí están en `.gitignore`
 
 ### Debug temporal — emitir.php
 
@@ -251,6 +262,43 @@ error_reporting(E_ALL);
 ```
 
 El log se escribe en `error_emitir.log` en la raíz del proyecto. **Eliminar este bloque una vez resuelto el problema en producción.**
+
+## Módulo de autoregistro público (`public/registro/`)
+
+### Flujo
+
+1. Admin copia el link de inscripción desde **Ediciones → Copiar link** (`BASE_URL/registro/?edicion_id=X`)
+2. Participante abre la URL → ve banner con datos del curso/edición
+3. Ingresa su DNI → onblur hace fetch AJAX a `buscar_dni.php` → autocompleta campos si el participante ya existe
+4. Completa el formulario y envía
+5. Sistema hace **upsert** del participante (INSERT si es nuevo, UPDATE si ya existe por DNI)
+6. Verifica si ya tiene matrícula en esa edición:
+   - Si ya matriculado → mensaje "Ya estás registrado"
+   - Si no → INSERT en `matriculas` con `estado='en_curso'`
+7. Muestra pantalla de éxito con nombre del curso y edición
+
+### Archivos
+
+- `public/registro/index.php` — página pública del formulario
+- `public/registro/buscar_dni.php` — endpoint AJAX GET `?dni=X` → JSON o null
+
+### Detalles técnicos
+
+- **Sesión**: `ACADEMY_REG` (separada de la sesión admin `ACADEMY_SESS`) — solo para CSRF
+- **CSRF**: funciones `reg_csrf_token()`, `reg_csrf_field()`, `reg_csrf_verify()` definidas en el propio archivo (no usa `auth.php`)
+- **No requiere login** — página completamente pública
+- **DNI**: mayúsculas automáticas (JS + strtoupper en PHP) — validación `/^[A-Za-z0-9]{6,20}$/`
+- **Edición inactiva** (`activo=0`) → error elegante, no permite inscripción
+- **Sin edicion_id válido** → pantalla de error "Enlace inválido"
+- **CSP header**: incluye `fonts.googleapis.com` / `fonts.gstatic.com` (Google Fonts)
+- `data-submit-once="true"` — previene doble envío via `public/assets/js/app.js`
+
+### Botón "Copiar link" en ediciones/index.php
+
+- Añadido en columna Acciones de cada edición
+- Copia `BASE_URL/registro/?edicion_id={id}` al portapapeles via `navigator.clipboard` (con fallback `execCommand`)
+- Feedback visual 2 segundos: botón cambia a verde con "¡Copiado!"
+- Estilo púrpura (`btn-link`) para distinguirse de los demás botones de acción
 
 ### Pendiente
 

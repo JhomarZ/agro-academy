@@ -122,6 +122,8 @@ $admin_nombre = htmlspecialchars($_SESSION['admin_user'], ENT_QUOTES, 'UTF-8');
         .btn-emit  { background:var(--verde-suave); border-color:#b7e4c7; color:var(--verde-medio); }
         .btn-emit:hover  { background:#b7e4c7; }
         .btn-action svg { width:12px; height:12px; }
+        .btn-link  { background:#f5f3ff; border-color:#ddd6fe; color:#6d28d9; }
+        .btn-link:hover  { background:#ede9fe; }
         .empty-row td { text-align:center; padding:3rem; color:var(--gris-medio); }
         .overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:99; }
         @media(max-width:768px) {
@@ -230,6 +232,11 @@ $admin_nombre = htmlspecialchars($_SESSION['admin_user'], ENT_QUOTES, 'UTF-8');
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/></svg>
                                     Emitir cert.
                                 </a>
+                                <button type="button" class="btn-action btn-link"
+                                        onclick="copiarLink(this, '<?= BASE_URL ?>/registro/?edicion_id=<?= (int)$e['id'] ?>')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+                                    Copiar link
+                                </button>
                             </div>
                         </td>
                     </tr>
@@ -246,6 +253,39 @@ $admin_nombre = htmlspecialchars($_SESSION['admin_user'], ENT_QUOTES, 'UTF-8');
 function toggleSidebar() {
     document.getElementById('sidebar').classList.toggle('open');
     document.getElementById('overlay').classList.toggle('open');
+}
+
+function copiarLink(btn, url) {
+    var original = btn.innerHTML;
+    function mostrarOk() {
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:12px;height:12px"><polyline points="20 6 9 17 4 12"/></svg> ¡Copiado!';
+        btn.style.background = '#d8f3dc';
+        btn.style.borderColor = '#b7e4c7';
+        btn.style.color = '#2d6a4f';
+        setTimeout(function () {
+            btn.innerHTML = original;
+            btn.style.background = '';
+            btn.style.borderColor = '';
+            btn.style.color = '';
+        }, 2000);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(mostrarOk).catch(function () { fallbackCopy(url, mostrarOk); });
+    } else {
+        fallbackCopy(url, mostrarOk);
+    }
+}
+
+function fallbackCopy(url, callback) {
+    var ta = document.createElement('textarea');
+    ta.value = url;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try { document.execCommand('copy'); callback(); } catch (e) { window.prompt('Copia este enlace:', url); }
+    document.body.removeChild(ta);
 }
 </script>
 </body>
